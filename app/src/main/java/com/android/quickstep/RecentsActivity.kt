@@ -85,6 +85,7 @@ class RecentsActivity : Activity() {
     private var vw = 0; private var vh = 0; private var reserveB = 0
     private var selCard: TaskCard? = null
     private lateinit var empty: TextView
+    private lateinit var emptyIcon: android.widget.ImageView
     private lateinit var memory: TextView
     private val cards = ArrayList<TaskCard>()
     private var clearAll: TextView? = null
@@ -120,6 +121,9 @@ class RecentsActivity : Activity() {
             it.setTextColor(Colors.text(this)); it.textSize = 20f; it.gravity = Gravity.CENTER; it.visibility = View.GONE
         }
         root.addView(empty, FrameLayout.LayoutParams(-1, -1))
+        // the three panels sit just above the text, which stays in the middle of the screen
+        emptyIcon = android.widget.ImageView(this).also { it.visibility = View.GONE; it.translationY = -dp(62).toFloat() }
+        root.addView(emptyIcon, FrameLayout.LayoutParams(dp(86), dp(75), Gravity.CENTER))
         memory = TextView(this).also {
             it.setTextColor(Colors.text(this)); it.textSize = 14f; it.gravity = Gravity.CENTER; it.visibility = View.GONE
             it.text = memoryText()
@@ -133,7 +137,32 @@ class RecentsActivity : Activity() {
         }
         root.addView(splitHint, FrameLayout.LayoutParams(-2, -2, Gravity.TOP or Gravity.CENTER_HORIZONTAL).also { it.topMargin = dp(12) })
         setContentView(root)
+        paintSystemBars(blurred)
         tasks = Recents.load(this)
+    }
+
+    /**
+     * The status bar and the bottom bar (taskbar / gesture handle) areas are part of this window, but the window is translucent
+     * and only [root] was painted, so the wallpaper showed through behind the bars. Paint the whole window in the same colour and
+     * give the bar icons the matching light / dark look.
+     */
+    private fun paintSystemBars(blurred: Boolean) {
+        val surface = Colors.surfaceSolid(this)
+        val fill = if (blurred) (surface and 0x00FFFFFF) or 0x73000000 else surface
+        try { window.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(fill)) } catch (_: Throwable) {}
+        val r = (surface shr 16) and 0xFF; val g = (surface shr 8) and 0xFF; val b = surface and 0xFF
+        val light = (r * 299 + g * 587 + b * 114) / 1000 > 150
+        try {
+            if (Build.VERSION.SDK_INT >= 30) {
+                val m = android.view.WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS or android.view.WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS
+                window.insetsController?.setSystemBarsAppearance(if (light) m else 0, m)
+            } else {
+                var f = window.decorView.systemUiVisibility
+                f = if (light) f or View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR else f and View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR.inv()
+                if (Build.VERSION.SDK_INT >= 26) f = if (light) f or View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR else f and View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR.inv()
+                window.decorView.systemUiVisibility = f
+            }
+        } catch (_: Throwable) {}
     }
 
     /** "3.45 GB used of 6 GB" */
@@ -157,7 +186,15 @@ class RecentsActivity : Activity() {
         if (built) return
         built = true
         if (tasks.isEmpty()) {
-            empty.text = UiText.text(this, "No recent items") + "\n\n" + Recents.diag
+            // like the stock Launcher3: three panels and "No recent items" under them, nothing else (the diagnosis only on a long press)
+            val ink = Colors.text(this)
+            empty.text = UiText.text(this, "No recent items")
+            empty.textSize = 16f
+            empty.setTextColor(ink)
+            emptyIcon.setImageDrawable(EmptyRecentsIcon(dp(86), dp(75), (ink and 0x00FFFFFF) or 0x59000000, dp(3).toFloat()))
+            emptyIcon.visibility = View.VISIBLE
+            empty.setOnClickListener { leave() }
+            empty.setOnLongClickListener { empty.text = UiText.text(this, "No recent items") + "\n\n" + Recents.diag; true }
             pendingSteps.clear(); commitWanted = false
             empty.visibility = View.VISIBLE; return
         }
@@ -656,4 +693,30 @@ private class Thumb(c: Context, val task: RTask) : View(c) {
             cv.drawRoundRect(RectF(w / 2, w / 2, width - w / 2, height - w / 2), radius - w / 2, radius - w / 2, stroke)
         }
     }
+}
+
+
+/** The stock "no recent items" picture: a tall panel in the middle and a lower one on each side, drawn as outlines. */
+private class EmptyRecentsIcon(private val w: Int, private val h: Int, color: Int, private val stroke: Float) : android.graphics.drawable.Drawable() {
+    private val paint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+        style = android.graphics.Paint.Style.STROKE; this.color = color; strokeWidth = stroke
+    }
+    override fun getIntrinsicWidth() = w
+    override fun getIntrinsicHeight() = h
+    override fun draw(c: android.graphics.Canvas) {
+        val r = bounds
+        val half = stroke / 2f
+        val cw = r.width() * 0.44f            // middle panel
+        val sw = r.width() * 0.2f             // side panels
+        val cx = r.exactCenterX()
+        val sideH = r.height() * 0.84f
+        val cy = r.exactCenterY()
+        val rad = stroke * 1.6f
+        c.drawRoundRect(cx - cw / 2 + half, r.top + half, cx + cw / 2 - half, r.bottom - half, rad, rad, paint)
+        c.drawRoundRect(r.left + half, cy - sideH / 2, r.left + sw - half, cy + sideH / 2, rad, rad, paint)
+        c.drawRoundRect(r.right - sw + half, cy - sideH / 2, r.right - half, cy + sideH / 2, rad, rad, paint)
+    }
+    override fun setAlpha(a: Int) { paint.alpha = a }
+    override fun setColorFilter(f: android.graphics.ColorFilter?) { paint.colorFilter = f }
+    @Suppress("OVERRIDE_DEPRECATION") override fun getOpacity() = android.graphics.PixelFormat.TRANSLUCENT
 }
