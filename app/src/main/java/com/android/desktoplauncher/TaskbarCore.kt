@@ -606,11 +606,12 @@ class TaskbarCore private constructor(base: Context) : ContextWrapper(base), Tas
     }
 
     /**
-     * Which screen edge the bar is on. From 600dp up it is always the bottom. Below 600dp (phones) it stays on the device's own
-     * bottom edge when the phone is turned: that is the right or left edge in landscape, and the icons turn to stay upright.
+     * Which screen edge the bar is on. Gesture navigation: always the bottom of the screen as it is shown (the handle turns with the
+     * screen, like the system's own gesture bar, whatever the screen size). Three buttons: from 600dp up it is the bottom; below
+     * 600dp (phones) it stays on the device's own bottom edge when the phone is turned (right or left edge in landscape).
      */
     private fun navSide(): Int = try {
-        if (!gest() && resources.configuration.smallestScreenWidthDp >= 600) 0
+        if (gest() || resources.configuration.smallestScreenWidthDp >= 600) 0
         else when (wm.defaultDisplay.rotation) {
             android.view.Surface.ROTATION_90 -> 2
             android.view.Surface.ROTATION_270 -> 1
@@ -985,6 +986,36 @@ class TaskbarView(private val ctx: Context, private val svc: TaskbarHost, privat
     private val gSlop = android.view.ViewConfiguration.get(ctx).scaledTouchSlop
     private var gx = 0f; private var gy = 0f; private var gActive = false
     private var gVt: android.view.VelocityTracker? = null
+    /** The drag already opened Recents / showed the taskbar (so lifting the finger does nothing more). */
+    private var gFired = false
+    private var gShown = false
+
+    /** Speed of the finger towards the inside of the screen, px per second. */
+    private fun inwardSpeed(): Float {
+        val vt = gVt ?: return 0f
+        vt.computeCurrentVelocity(1000)
+        return when (side) { 1 -> vt.xVelocity; 2 -> -vt.xVelocity; else -> -vt.yVelocity }
+    }
+    private fun fastPx() = ctx.dp(450).toFloat()   // a flick
+    private fun slowPx() = ctx.dp(300).toFloat()   // nearly held
+
+    /**
+     * While the finger is still on the handle (like the system's gesture bar): about 24 dp up shows the taskbar, about 100 dp up
+     * (slowly, or held) opens Recents. A quick flick is Home, decided when the finger lifts.
+     */
+    private fun dragStep(ev: android.view.MotionEvent) {
+        if (gFired) return
+        val d = inward(ev.rawX, ev.rawY)
+        val v = inwardSpeed()
+        if (d >= ctx.dp(100) && v < slowPx()) {
+            gFired = true
+            performHapticFeedback(android.view.HapticFeedbackConstants.GESTURE_START)
+            svc.global(GlobalAct.RECENTS)
+        } else if (d >= ctx.dp(24) && !gShown && v < fastPx()) {
+            gShown = true
+            svc.expandBar()
+        }
+    }
 
     /** How far the finger went towards the inside of the screen (up for a bottom bar, left / right for a side bar). */
     private fun inward(x: Float, y: Float) = when (side) { 1 -> x - gx; 2 -> gx - x; else -> gy - y }
@@ -1013,7 +1044,7 @@ class TaskbarView(private val ctx: Context, private val svc: TaskbarHost, privat
         if (!showNav || !NavMode.gesture(ctx)) return super.onTouchEvent(ev)
         when (ev.actionMasked) {
             android.view.MotionEvent.ACTION_DOWN -> {
-                gx = ev.rawX; gy = ev.rawY; gActive = false
+                gx = ev.rawX; gy = ev.rawY; gActive = false; gFired = false; gShown = false
                 gMouse = ev.getToolType(0) == android.view.MotionEvent.TOOL_TYPE_MOUSE
                 if (collapsed) widen(true)
                 gVt?.recycle(); gVt = android.view.VelocityTracker.obtain().also { it.addMovement(ev) }
@@ -1025,6 +1056,7 @@ class TaskbarView(private val ctx: Context, private val svc: TaskbarHost, privat
                     val d = inward(ev.rawX, ev.rawY); val o = Math.abs(across(ev.rawX, ev.rawY))
                     if (d > gSlop * 2 && d > o * 1.5f) gActive = true
                 }
+                if (gActive) dragStep(ev)
                 return true
             }
         }
@@ -1050,17 +1082,19 @@ class TaskbarView(private val ctx: Context, private val svc: TaskbarHost, privat
             val speed = when (side) { 1 -> vt?.xVelocity ?: 0f; 2 -> -(vt?.xVelocity ?: 0f); else -> -(vt?.yVelocity ?: 0f) }
             vt?.recycle()
             val dist = inward(ev.rawX, ev.rawY)
-            if (was && ev.actionMasked == android.view.MotionEvent.ACTION_UP) {
-                if (collapsed) {
-                    // thin strip: a light swipe shows the taskbar; a long slow one = Recents; a long fast one = Home
-                    performHapticFeedback(android.view.HapticFeedbackConstants.GESTURE_END)
-                    if (dist >= ctx.dp(110) && speed < 600f) svc.global(GlobalAct.RECENTS)
-                    else if (dist >= ctx.dp(80) && speed >= 800f) svc.global(GlobalAct.HOME)
-                    else svc.expandBar()
-                } else if (dist >= ctx.dp(24)) {
-                    performHapticFeedback(android.view.HapticFeedbackConstants.GESTURE_END)
-                    if (dist >= ctx.dp(110) && speed < 600f) svc.global(GlobalAct.RECENTS)
-                    else svc.global(GlobalAct.HOME)
+            val fired = gFired; val shown = gShown
+            gFired = false; gShown = false
+            if (was && ev.actionMasked == android.view.MotionEvent.ACTION_UP && !fired) {
+                performHapticFeedback(android.view.HapticFeedbackConstants.GESTURE_END)
+                when {
+                    // a flick up = Home (also when the taskbar had just come up)
+                    speed >= fastPx() && dist >= ctx.dp(40) -> svc.global(GlobalAct.HOME)
+                    // ended far up, still moving slowly = Recents
+                    dist >= ctx.dp(100) -> svc.global(GlobalAct.RECENTS)
+                    // a short drag: the taskbar (already up if the drag showed it)
+                    collapsed && dist >= ctx.dp(8) && !shown -> svc.expandBar()
+                    // taskbar already showing: a drag on it works like a flick
+                    !collapsed && !shown && dist >= ctx.dp(24) -> svc.global(GlobalAct.HOME)
                 }
             }
         }

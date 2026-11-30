@@ -116,6 +116,14 @@ object SysUi {
     fun taskbarStatus(visible: Boolean, stashed: Boolean) = false
     fun taskbarAutohideSuspend(suspend: Boolean) = false
     fun key(code: Int) = false
+
+    /** For the diagnosis dialog: the transaction numbers SystemUI has sent us (the last few different ones). */
+    @Volatile var codesSeen = ""; private set
+    internal fun noteCode(code: Int) {
+        val t = code.toString()
+        if (codesSeen.split(',').contains(t)) return
+        codesSeen = (if (codesSeen.isEmpty()) t else codesSeen + "," + t).split(',').takeLast(12).joinToString(",")
+    }
 }
 
 /**
@@ -126,6 +134,10 @@ object SysUi {
 class TouchInteractionService : Service() {
     private val mainH = Handler(Looper.getMainLooper())
     private val binder = object : IOverviewProxy.Stub() {
+        override fun onTransact(code: Int, data: android.os.Parcel, reply: android.os.Parcel?, flags: Int): Boolean {
+            SysUi.noteCode(code)
+            return super.onTransact(code, data, reply, flags)
+        }
         override fun onInitialize(params: Bundle?) {
             val b = params?.getBinder(KEY_SYSUI_PROXY)
             SysUi.set(if (b != null) ISystemUiProxy.Stub.asInterface(b) else null)
@@ -152,6 +164,7 @@ class TouchInteractionService : Service() {
 
     override fun onCreate() {
         super.onCreate()
+        created = true
         SysUi.appContext = applicationContext
         RootSh.probe()
         // SystemUI binds this service at boot: a good moment to switch the taskbar on, without anyone opening Settings
@@ -191,7 +204,7 @@ class TouchInteractionService : Service() {
         }, android.content.IntentFilter(Intent.ACTION_USER_UNLOCKED))
     }
 
-    override fun onBind(intent: Intent?): IBinder { TaskbarCore.ensure(this); if (allAppsStatus != "registered") registerAllApps(); return binder }
+    override fun onBind(intent: Intent?): IBinder { binds++; TaskbarCore.ensure(this); if (allAppsStatus != "registered") registerAllApps(); return binder }
 
     override fun onUnbind(intent: Intent?): Boolean {
         SysUi.set(null)
@@ -201,6 +214,8 @@ class TouchInteractionService : Service() {
     companion object {
         /** Shown in the Freeform test dialog. */
         @Volatile var allAppsStatus = "not tried"
+        @Volatile var created = false
+        @Volatile var binds = 0
         private const val TAG = "DesktopQuickstep"
         /** QuickStepContract.KEY_EXTRA_SYSUI_PROXY */
         private const val KEY_SYSUI_PROXY = "extra_sysui_proxy"

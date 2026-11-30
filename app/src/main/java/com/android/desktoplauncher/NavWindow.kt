@@ -19,7 +19,6 @@ object NavWindow {
     private const val TAG = "DesktopQuickstep"
     private const val TYPE_INPUT_METHOD = 2011
     private const val TYPE_VOICE_INTERACTION = 2031
-    private const val FLAG_SLIPPERY = 0x20000000
     private const val FLAG_SPLIT_TOUCH = 0x00800000
     private const val PRIVATE_FLAG_NO_MOVE_ANIMATION = 0x00000040
     private val owner = Binder()
@@ -30,9 +29,13 @@ object NavWindow {
     /** WindowManager.LayoutParams.TYPE_NAVIGATION_BAR_PANEL */
     const val TYPE = 2024
 
-    /** Sets the flags the stock taskbar window uses. */
+    /**
+     * Sets the flags of the taskbar window. The stock taskbar also has FLAG_SLIPPERY, but here it must not: with it a finger that
+     * leaves the window (a swipe up from the thin gesture strip) slips to the app below and our window gets a CANCEL, so the
+     * swipe never completes. Without it the whole drag stays with the bar.
+     */
     fun prepare(lp: WindowManager.LayoutParams) {
-        lp.flags = WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or FLAG_SLIPPERY or FLAG_SPLIT_TOUCH
+        lp.flags = WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or FLAG_SPLIT_TOUCH
         try {
             val lpc = WindowManager.LayoutParams::class.java
             lpc.getField("receiveInsetsIgnoringZOrder").setBoolean(lp, true)
