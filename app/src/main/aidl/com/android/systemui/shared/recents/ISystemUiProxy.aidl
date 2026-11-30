@@ -1,5 +1,7 @@
 package com.android.systemui.shared.recents;
 
+// NOTE: the numbers here are (transaction code read from the ROM's SystemUI) - 1, because the generated code adds FIRST_CALL_TRANSACTION (1).
+
 import android.graphics.Rect;
 import android.os.Bundle;
 import android.view.MotionEvent;
@@ -11,19 +13,19 @@ import android.view.MotionEvent;
  * There is no onBackPressed / notification / taskbar call in this SystemUI.
  */
 interface ISystemUiProxy {
-    void startScreenPinning(int taskId) = 2;
-    void onSplitScreenInvoked() = 6;
-    void onOverviewShown(boolean fromHome) = 7;
-    void onStatusBarMotionEvent(in MotionEvent event) = 10;
-    void onAssistantProgress(float progress) = 13;
-    void startAssistant(in Bundle bundle) = 14;
-    Bundle monitorGestureInput(String name, int displayId) = 15;
-    void notifyAccessibilityButtonClicked(int displayId) = 16;
-    void notifyAccessibilityButtonLongClicked() = 17;
-    void stopScreenPinning() = 18;
-    void onAssistantGestureCompletion(float velocity) = 19;
-    void setNavBarButtonAlpha(float alpha, boolean animate) = 20;
-    void setBackButtonAlpha(float alpha, boolean animate) = 9;
-    void notifySwipeToHomeFinished() = 24;
-    void onQuickSwitchToNewTask(int rotation) = 26;
+    void startScreenPinning(int taskId) = 1;
+    void onSplitScreenInvoked() = 5;
+    void onOverviewShown(boolean fromHome) = 6;
+    void onStatusBarMotionEvent(in MotionEvent event) = 9;
+    void onAssistantProgress(float progress) = 12;
+    void startAssistant(in Bundle bundle) = 13;
+    Bundle monitorGestureInput(String name, int displayId) = 14;
+    void notifyAccessibilityButtonClicked(int displayId) = 15;
+    void notifyAccessibilityButtonLongClicked() = 16;
+    void stopScreenPinning() = 17;
+    void onAssistantGestureCompletion(float velocity) = 18;
+    void setNavBarButtonAlpha(float alpha, boolean animate) = 19;
+    void setBackButtonAlpha(float alpha, boolean animate) = 8;
+    void notifySwipeToHomeFinished() = 23;
+    void onQuickSwitchToNewTask(int rotation) = 25;
 }
